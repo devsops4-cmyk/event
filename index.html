@@ -1,0 +1,63 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+<title>Event Check-In</title>
+<link rel="stylesheet" href="style.css" />
+</head>
+<body>
+
+<div class="nav">
+  <h1>🎟️ Event Check-In</h1>
+  <div>
+    <a href="upload.html">Upload Attendees</a>
+    <a href="attendees.html">View List</a>
+  </div>
+</div>
+
+<div class="container">
+
+  <!-- Gate input removed; gate is now fixed to 'Main Gate' in app code -->
+
+  <div class="action-row" id="actionRow">
+    <div class="action-card" id="scanBtn">
+      <div class="emoji">📷</div>
+      <div class="label">Scan Barcode</div>
+    </div>
+    <div class="action-card" id="manualBtn">
+      <div class="emoji">✍️</div>
+      <div class="label">Confirm Manually</div>
+    </div>
+  </div>
+
+  <!-- Scan section -->
+  <div class="section hidden" id="scanSection">
+    <div id="reader"></div>
+    <div style="text-align:center;margin-top:12px;">
+      <button class="btn ghost" id="cancelScan">Cancel Scan</button>
+    </div>
+  </div>
+
+  <!-- Manual section -->
+  <div class="section hidden" id="manualSection">
+    <input id="manualInput" type="text" placeholder="Search name or ticket ID..." />
+    <div id="manualResults" style="margin-top:10px;"></div>
+    <div style="text-align:center;margin-top:12px;">
+      <button class="btn ghost" id="cancelManual">Close</button>
+    </div>
+  </div>
+
+  <!-- Result panel (always visible) -->
+  <div class="result" id="resultPanel">
+    <div class="icon">🎫</div>
+    <div class="name">Ready to check someone in</div>
+    <div class="sub">Scan a badge or search manually above</div>
+    <div class="muted" id="countHint" style="margin-top:10px; font-size:14px;">No attendees loaded yet</div>
+  </div>
+
+</div>
+
+<script type="module" src="./src/pages/index.js"></script>
+</body>
+</html>

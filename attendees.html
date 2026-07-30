@@ -1,0 +1,62 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Attendees</title>
+<link rel="stylesheet" href="style.css" />
+</head>
+<body>
+
+<div class="nav">
+  <h1>🎟️ Event Check-In</h1>
+  <div>
+    <a href="index.html">Scan / Check-In</a>
+    <a href="upload.html">Upload Attendees</a>
+  </div>
+</div>
+
+<div class="container">
+
+  <div class="stats-row">
+    <div class="stat-card"><div class="num" id="statTotal">0</div><div class="lbl">Total</div></div>
+    <div class="stat-card"><div class="num" id="statIn">0</div><div class="lbl">Checked In</div></div>
+    <div class="stat-card"><div class="num" id="statOut">0</div><div class="lbl">Remaining</div></div>
+  </div>
+  <div class="progress"><div class="progress-fill" id="progressFill" style="width:0%"></div></div>
+
+  <div class="section">
+    <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;">
+      <input type="text" id="searchInput" placeholder="Search name or ticket ID..." style="flex:1;min-width:200px;" />
+      <button class="btn ghost small" id="resetBtn">Reset Check-Ins</button>
+      <button class="btn ghost small" id="downloadBtn">Download DOCX</button>
+      <button class="btn danger small" id="clearBtn">Clear All Data</button>
+    </div>
+
+    <div style="overflow-x:auto;">
+      <table id="attendeeTable">
+        <thead>
+          <tr>
+            <th>Name</th><th>Ticket ID</th><th>Status</th><th>By / Gate</th><th></th>
+          </tr>
+        </thead>
+        <tbody id="attendeeBody"></tbody>
+      </table>
+    </div>
+    <div id="emptyState" class="muted hidden">No attendees yet — go to <a href="upload.html">Upload</a> to add some.</div>
+  </div>
+</div>
+
+<!-- QR modal -->
+<div class="overlay hidden" id="qrOverlay">
+  <div class="modal">
+    <div id="qrcodeBox" style="display:flex;justify-content:center;"></div>
+    <p id="qrCaption" style="margin:12px 0 4px;font-weight:600;"></p>
+    <p class="muted" style="margin:0 0 14px;">Scan this on the home page to test check-in</p>
+    <button class="btn ghost small" id="closeQR">Close</button>
+  </div>
+</div>
+
+<script type="module" src="./src/pages/attendees.js"></script>
+</body>
+</html>

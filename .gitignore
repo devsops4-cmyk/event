@@ -1,0 +1,10 @@
+node_modules/
+.DS_Store
+dist/
+*.log
+*.xlsx
+*.xls
+*.csv
+env/
+.env
+SUPABASE_SETUP.md

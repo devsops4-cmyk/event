@@ -1,0 +1,21 @@
+{
+  "name": "demo-event-check-in",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "preview": "vite preview"
+  },
+  "dependencies": {
+    "@supabase/supabase-js": "^2.109.0",
+    "docx": "^9.3.1",
+    "html5-qrcode": "^2.3.8",
+    "papaparse": "^5.4.1",
+    "qrcode": "^1.5.1",
+    "xlsx": "^0.18.5"
+  },
+  "devDependencies": {
+    "vite": "^5.4.1"
+  }
+}

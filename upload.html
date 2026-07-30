@@ -1,0 +1,73 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Upload Attendees</title>
+<link rel="stylesheet" href="style.css" />
+</head>
+<body>
+
+<div class="nav">
+  <h1>🎟️ Event Check-In</h1>
+  <div>
+    <a href="index.html">Scan / Check-In</a>
+    <a href="attendees.html">View List</a>
+  </div>
+</div>
+
+<div class="container">
+  <div class="section">
+    <h2>Upload Attendee List</h2>
+    <p class="muted">Upload a CSV or Excel export from any registration platform (Eventbrite, Google Forms, etc.)</p>
+
+    <div class="dropzone">
+      <input type="file" id="fileInput" accept=".csv,.xlsx,.xls" />
+      <p id="selectedFileName" style="margin:10px 0 0;font-size:13px;">No file selected</p>
+      <button class="btn ghost small hidden" id="clearFileBtn" type="button">Clear Selected File</button>
+      <p style="margin:10px 0 0;font-size:13px;">Accepts .csv, .xlsx, .xls</p>
+    </div>
+    <div id="uploadNotice" class="muted" style="margin-top:12px; font-size:14px;"></div>
+
+  <!-- Column mapping -->
+  <div class="section hidden" id="mapSection">
+    <h3>Map Your Columns</h3>
+    <p class="muted">Tell us which column contains each field (the Ticket ID is whatever value is encoded in the QR/barcode).</p>
+
+    <table>
+      <tr>
+        <td><b>Name</b></td>
+        <td><select id="mapName"></select></td>
+      </tr>
+      <tr>
+        <td><b>Ticket ID</b></td>
+        <td><select id="mapTicket"></select></td>
+      </tr>
+    </table>
+    <p class="muted" style="margin-top:8px;">If your file does not include a ticket ID column, leave the Ticket ID selector set to "Generate automatically".</p>
+
+    <h4>Preview (first 5 rows)</h4>
+    <div id="previewTable" style="overflow-x:auto;"></div>
+
+    <div style="margin-top:16px;">
+      <button class="btn primary" id="importBtn">Import Attendees</button>
+    </div>
+  </div>
+
+  <!-- Result -->
+  <div class="section hidden" id="resultSection">
+    <h3>✅ Import Complete</h3>
+    <p id="importSummary"></p>
+    <a href="attendees.html"><button class="btn primary">View Attendee List →</button></a>
+  </div>
+
+  <!-- Import history -->
+  <div class="section" id="historySection">
+    <h3>Import History</h3>
+    <div id="historyList" class="muted">No imports yet</div>
+  </div>
+</div>
+
+<script type="module" src="./src/pages/upload.js"></script>
+</body>
+</html>

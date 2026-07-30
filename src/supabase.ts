@@ -1,0 +1,641 @@
+/**
+ * Supabase Database Service
+ * Handles all database operations for the event check-in application
+ */
+
+import { createClient, SupabaseClient } from '@supabase/supabase-js';
+import type {
+  Event,
+  Attendee,
+  CheckInResult,
+  EventStats,
+  ImportRow,
+  CheckIn,
+  ImportLog
+} from './types';
+
+function normalizeAttendee(attendee: any) {
+  if (!attendee) return null;
+  return {
+    id: attendee.id,
+    eventId: attendee.event_id || attendee.eventId,
+    name: attendee.name,
+    ticketId: attendee.ticket_id || attendee.ticketId || attendee.barcode || '',
+    barcode: attendee.barcode || attendee.ticket_id || attendee.ticketId || '',
+    email: attendee.email,
+    checkedIn: attendee.checked_in || attendee.checkedIn || false,
+    checkedInAt: attendee.checked_in_at || attendee.checkedInAt || null,
+    checkedInBy: attendee.checked_in_by || attendee.checkedInBy || null,
+    gate: attendee.gate,
+    createdAt: attendee.created_at || attendee.createdAt,
+    updatedAt: attendee.updated_at || attendee.updatedAt
+  };
+}
+
+// Initialize Supabase client
+const SUPABASE_URL = import.meta.env.VITE_SUPABASE_URL;
+const SUPABASE_KEY = import.meta.env.VITE_SUPABASE_ANON_KEY;
+
+if (!SUPABASE_URL || !SUPABASE_KEY) {
+  console.warn('Supabase URL or key not configured. Running in local mode.');
+}
+
+let supabase: SupabaseClient | null = null;
+
+export function initSupabase(): SupabaseClient | null {
+  if (!SUPABASE_URL || !SUPABASE_KEY) {
+    return null;
+  }
+  if (!supabase) {
+    supabase = createClient(SUPABASE_URL, SUPABASE_KEY);
+  }
+  return supabase;
+}
+
+export function getSupabase(): SupabaseClient | null {
+  return supabase;
+}
+
+export function isSupabaseEnabled(): boolean {
+  return supabase !== null;
+}
+
+/**
+ * EVENT OPERATIONS
+ */
+
+export async function createEvent(
+  name: string,
+  description?: string
+): Promise<Event | null> {
+  if (!supabase) return null;
+
+  const { data, error } = await supabase
+    .from('events')
+    .insert([{ name, description }])
+    .select()
+    .single();
+
+  if (error) {
+    console.error('Error creating event:', error);
+    return null;
+  }
+  return data;
+}
+
+export async function getEvent(eventId: string): Promise<Event | null> {
+  if (!supabase) return null;
+
+  const { data, error } = await supabase
+    .from('events')
+    .select('*')
+    .eq('id', eventId)
+    .single();
+
+  if (error) {
+    console.error('Error fetching event:', error);
+    return null;
+  }
+  return data;
+}
+
+export async function getOrCreateDefaultEvent(): Promise<Event | null> {
+  if (!supabase) return null;
+
+  // Try to get or create a default event
+  let { data, error } = await supabase
+    .from('events')
+    .select('*')
+    .limit(1)
+    .single();
+
+  if (error && error.code === 'PGRST116') {
+    // No events exist, create default
+    const newEvent = await createEvent('Default Event', 'Default event for check-in');
+    return newEvent;
+  }
+
+  if (error) {
+    console.error('Error getting events:', error);
+    return null;
+  }
+  return data;
+}
+
+/**
+ * ATTENDEE OPERATIONS
+ */
+
+export async function getAttendees(eventId: string): Promise<Attendee[]> {
+  if (!supabase) return [];
+
+  const { data, error } = await supabase
+    .from('attendees')
+    .select('*')
+    .eq('event_id', eventId)
+    .order('created_at', { ascending: false });
+
+  if (error) {
+    console.error('Error fetching attendees:', error);
+    return [];
+  }
+  return (data || []).map(normalizeAttendee).filter(Boolean);
+}
+
+export async function setAttendees(
+  eventId: string,
+  attendees: Attendee[]
+): Promise<boolean> {
+  if (!supabase) return false;
+
+  // This would typically be called after a bulk update
+  // For now, we update via importAttendees
+  return true;
+}
+
+/**
+ * IMPORT OPERATIONS
+ */
+
+export async function importAttendees(
+  eventId: string,
+  rows: ImportRow[]
+): Promise<{ added: number; updated: number; total: number }> {
+  if (!supabase) {
+    return { added: 0, updated: 0, total: 0 };
+  }
+
+  const validRows = rows.filter(r => r.name && String(r.name).trim() !== '');
+  let added = 0;
+  let updated = 0;
+
+  const { data: existingAttendees } = await supabase
+    .from('attendees')
+    .select('id, ticket_id, barcode')
+    .eq('event_id', eventId);
+
+  const existingByTicketId = new Map();
+  const existingByBarcode = new Map();
+
+  (existingAttendees || []).forEach(a => {
+    if (a.ticket_id) existingByTicketId.set(a.ticket_id.toLowerCase(), a);
+    if (a.barcode) existingByBarcode.set(a.barcode.toLowerCase(), a);
+  });
+
+  const toInsert = [];
+  const toUpdate = [];
+
+  for (const row of validRows) {
+    const ticketId = String(row.ticketId || row.ticket_id || '').trim();
+    
+    let existing = null;
+    if (ticketId) {
+      existing = existingByTicketId.get(ticketId.toLowerCase()) || existingByBarcode.get(ticketId.toLowerCase());
+    }
+
+    if (existing) {
+      toUpdate.push({
+        id: existing.id,
+        event_id: eventId,
+        name: row.name || '(no name)',
+        email: row.email || null,
+        ticket_id: ticketId || existing.ticket_id || null,
+        barcode: existing.barcode,
+        updated_at: new Date().toISOString()
+      });
+      updated++;
+    } else {
+      const barcode = ticketId || (await generateUniqueBarcode());
+      toInsert.push({
+        event_id: eventId,
+        name: row.name || '(no name)',
+        ticket_id: ticketId || null,
+        barcode,
+        email: row.email || null,
+        gate: 'Main Gate'
+      });
+      added++;
+    }
+  }
+
+  const chunkSize = 500;
+  for (let i = 0; i < toInsert.length; i += chunkSize) {
+    await supabase.from('attendees').insert(toInsert.slice(i, i + chunkSize));
+  }
+  for (let i = 0; i < toUpdate.length; i += chunkSize) {
+    await supabase.from('attendees').upsert(toUpdate.slice(i, i + chunkSize));
+  }
+
+  const allAttendees = await getAttendees(eventId);
+  return {
+    added,
+    updated,
+    total: allAttendees.length
+  };
+}
+
+/**
+ * CHECK-IN OPERATIONS
+ */
+
+export async function checkInByTicketId(
+  eventId: string,
+  barcode: string,
+  staffName?: string,
+  gate?: string
+): Promise<CheckInResult> {
+  if (!supabase) {
+    return { status: 'not_found', barcode };
+  }
+
+  try {
+    const { data, error } = await supabase.rpc('check_in_attendee', {
+      p_event_id: eventId,
+      p_barcode: barcode,
+      p_checked_in_by: staffName || '',
+      p_gate: gate || 'Main Gate'
+    });
+
+    if (error) {
+      console.error('Check-in RPC error:', error);
+    } else if (data) {
+      return {
+        status: data.status,
+        attendee_id: data.attendee_id,
+        name: data.name,
+        ticket_id: data.barcode,
+        checked_in_at: data.checked_in_at,
+        checked_in_by: data.checked_in_by,
+        gate: data.gate
+      };
+    }
+
+    const { data: attendee, error: lookupError } = await supabase
+      .from('attendees')
+      .select('*')
+      .eq('event_id', eventId)
+      .or(`barcode.eq.${barcode},ticket_id.eq.${barcode}`)
+      .maybeSingle();
+
+    if (lookupError || !attendee) {
+      return { status: 'not_found', barcode };
+    }
+
+    if (attendee.checked_in) {
+      return {
+        status: 'duplicate',
+        attendee_id: attendee.id,
+        name: attendee.name,
+        ticket_id: attendee.ticket_id || attendee.barcode,
+        checked_in_at: attendee.checked_in_at,
+        checked_in_by: attendee.checked_in_by,
+        gate: attendee.gate
+      };
+    }
+
+    const { error: updateError } = await supabase
+      .from('attendees')
+      .update({
+        checked_in: true,
+        checked_in_at: new Date().toISOString(),
+        checked_in_by: staffName || '',
+        gate: gate || 'Main Gate',
+        updated_at: new Date().toISOString()
+      })
+      .eq('id', attendee.id);
+
+    if (updateError) {
+      console.error('Check-in fallback update failed:', updateError);
+      return { status: 'not_found', barcode };
+    }
+
+    await supabase.from('check_ins').insert([
+      {
+        attendee_id: attendee.id,
+        event_id: eventId,
+        checked_in_at: new Date().toISOString(),
+        checked_in_by: staffName || '',
+        gate: gate || 'Main Gate'
+      }
+    ]);
+
+    return {
+      status: 'success',
+      attendee_id: attendee.id,
+      name: attendee.name,
+      ticket_id: attendee.ticket_id || attendee.barcode,
+      checked_in_at: new Date().toISOString(),
+      checked_in_by: staffName || '',
+      gate: gate || 'Main Gate'
+    };
+  } catch (err) {
+    console.error('Check-in exception:', err);
+    return { status: 'not_found', barcode };
+  }
+}
+
+async function lookupBarcodeByTicketId(eventId: string, ticketId: string): Promise<string | null> {
+  const { data: attendee, error } = await supabase
+    .from('attendees')
+    .select('barcode')
+    .eq('event_id', eventId)
+    .eq('ticket_id', ticketId)
+    .maybeSingle();
+
+  if (error || !attendee) {
+    return null;
+  }
+
+  return attendee.barcode;
+}
+
+export async function checkInByTicketIdLegacy(
+  eventId: string,
+  ticketId: string
+): Promise<CheckInResult> {
+  if (!supabase) {
+    return { status: 'not_found', ticket_id: ticketId };
+  }
+
+  const barcode = await lookupBarcodeByTicketId(eventId, ticketId);
+  if (!barcode) {
+    return { status: 'not_found', ticket_id: ticketId };
+  }
+
+  return checkInByTicketId(eventId, barcode);
+}
+
+/**
+ * STATISTICS
+ */
+
+export async function uncheckAttendee(eventId: string, ticketId: string): Promise<boolean> {
+  if (!supabase) return false;
+  
+  const { data: attendee, error: lookupError } = await supabase
+    .from('attendees')
+    .select('id')
+    .eq('event_id', eventId)
+    .or(`barcode.eq.${ticketId},ticket_id.eq.${ticketId}`)
+    .maybeSingle();
+
+  if (lookupError || !attendee) return false;
+
+  const { error: updateError } = await supabase
+    .from('attendees')
+    .update({
+      checked_in: false,
+      checked_in_at: null,
+      checked_in_by: null,
+      gate: 'Main Gate',
+      updated_at: new Date().toISOString()
+    })
+    .eq('id', attendee.id);
+
+  if (updateError) return false;
+
+  await supabase
+    .from('check_ins')
+    .delete()
+    .eq('attendee_id', attendee.id);
+
+  return true;
+}
+
+export async function getEventStats(eventId: string): Promise<EventStats> {
+  if (!supabase) {
+    return { total: 0, checked_in: 0, remaining: 0 };
+  }
+
+  try {
+    const { data, error } = await supabase.rpc('get_event_stats', {
+      p_event_id: eventId
+    });
+
+    if (error || !data) {
+      return { total: 0, checked_in: 0, remaining: 0 };
+    }
+
+    return {
+      total: data.total || 0,
+      checked_in: data.checked_in || 0,
+      remaining: data.remaining || 0
+    };
+  } catch (err) {
+    console.error('Error fetching stats:', err);
+    return { total: 0, checked_in: 0, remaining: 0 };
+  }
+}
+
+/**
+ * RESET AND CLEAR OPERATIONS
+ */
+
+export async function resetEventCheckIns(eventId: string): Promise<number> {
+  if (!supabase) return 0;
+
+  try {
+    const { data, error } = await supabase.rpc('reset_event_check_ins', {
+      p_event_id: eventId
+    });
+
+    if (error) {
+      console.error('Error resetting check-ins:', error);
+      return 0;
+    }
+
+    return data || 0;
+  } catch (err) {
+    console.error('Reset exception:', err);
+    return 0;
+  }
+}
+
+export async function clearEventData(eventId: string): Promise<boolean> {
+  if (!supabase) return false;
+
+  try {
+    const { data, error } = await supabase.rpc('clear_event_data', {
+      p_event_id: eventId
+    });
+
+    if (error) {
+      console.error('Error clearing data:', error);
+      return false;
+    }
+
+    const { error: logError } = await supabase
+      .from('import_logs')
+      .delete()
+      .eq('event_id', eventId);
+
+    if (logError) {
+      console.error('Error clearing import logs:', logError);
+      return false;
+    }
+
+    return true;
+  } catch (err) {
+    console.error('Clear exception:', err);
+    return false;
+  }
+}
+
+/**
+ * IMPORT LOGS
+ */
+
+export async function addImportLog(
+  eventId: string,
+  filename: string,
+  rowCount: number
+): Promise<ImportLog | null> {
+  if (!supabase) return null;
+
+  const { data, error } = await supabase
+    .from('import_logs')
+    .insert([
+      {
+        event_id: eventId,
+        filename,
+        row_count: rowCount
+      }
+    ])
+    .select()
+    .single();
+
+  if (error) {
+    console.error('Error adding import log:', error);
+    return null;
+  }
+  return data;
+}
+
+export async function getImportLogs(eventId: string): Promise<ImportLog[]> {
+  if (!supabase) return [];
+
+  const { data, error } = await supabase
+    .from('import_logs')
+    .select('*')
+    .eq('event_id', eventId)
+    .order('imported_at', { ascending: false })
+    .limit(10);
+
+  if (error) {
+    console.error('Error fetching import logs:', error);
+    return [];
+  }
+  return data || [];
+}
+
+/**
+ * UTILITY FUNCTIONS
+ */
+
+async function generateUniqueBarcode(): Promise<string> {
+  // Generate barcode in format: TCKT-YYYYMMDD-XXXXXXXX
+  const now = new Date();
+  const date = now.toISOString().slice(0, 10).replace(/-/g, '');
+  const random = Math.random().toString(36).substring(2, 10).toUpperCase();
+  return `TCKT-${date}-${random}`;
+}
+
+/**
+ * SEARCH AND FILTER
+ */
+
+export async function searchAttendees(
+  eventId: string,
+  query: string
+): Promise<Attendee[]> {
+  if (!supabase) return [];
+
+  const searchTerm = query.toLowerCase();
+
+  const { data, error } = await supabase
+    .from('attendees')
+    .select('*')
+    .eq('event_id', eventId)
+    .or(`name.ilike.%${searchTerm}%,ticket_id.ilike.%${searchTerm}%,barcode.ilike.%${searchTerm}%`)
+    .limit(50);
+
+  if (error) {
+    console.error('Error searching attendees:', error);
+    return [];
+  }
+  return data || [];
+}
+
+/**
+ * REAL-TIME SUBSCRIPTIONS
+ */
+
+export function subscribeToAttendees(
+  eventId: string,
+  callback: (attendees: Attendee[]) => void
+): (() => void) | null {
+  if (!supabase) return null;
+
+  const subscription = supabase
+    .from('attendees')
+    .on('*', (payload) => {
+      // Refetch attendees on any change
+      getAttendees(eventId).then(callback);
+    })
+    .subscribe();
+
+  return () => {
+    supabase?.removeSubscription(subscription);
+  };
+}
+
+/**
+ * DATA EXPORT
+ */
+
+export async function exportAttendancesToJSON(
+  eventId: string
+): Promise<Attendee[] | null> {
+  if (!supabase) return null;
+  return getAttendees(eventId);
+}
+
+export async function getCheckInHistory(eventId: string): Promise<CheckIn[]> {
+  if (!supabase) return [];
+
+  const { data, error } = await supabase
+    .from('check_ins')
+    .select('*')
+    .eq('event_id', eventId)
+    .order('created_at', { ascending: false });
+
+  if (error) {
+    console.error('Error fetching check-in history:', error);
+    return [];
+  }
+  return data || [];
+}
+
+export default {
+  initSupabase,
+  getSupabase,
+  isSupabaseEnabled,
+  createEvent,
+  getEvent,
+  getOrCreateDefaultEvent,
+  getAttendees,
+  setAttendees,
+  importAttendees,
+  checkInByTicketId,
+  checkInByTicketIdLegacy,
+  uncheckAttendee,
+  getEventStats,
+  resetEventCheckIns,
+  clearEventData,
+  addImportLog,
+  getImportLogs,
+  searchAttendees,
+  subscribeToAttendees,
+  exportAttendancesToJSON,
+  getCheckInHistory
+};
