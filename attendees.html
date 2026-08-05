@@ -13,6 +13,8 @@
   <div>
     <a href="index.html">Scan / Check-In</a>
     <a href="upload.html">Upload Attendees</a>
+    <a href="attendees.html" class="active">View List</a>
+    <a href="staff.html">Manage Passes</a>
   </div>
 </div>
 
@@ -37,7 +39,7 @@
       <table id="attendeeTable">
         <thead>
           <tr>
-            <th>Name</th><th>Ticket ID</th><th>Status</th><th>By / Gate</th><th></th>
+            <th>Name</th><th>Ticket ID</th><th>Status</th><th>By / Gate</th><th>Action</th><th></th>
           </tr>
         </thead>
         <tbody id="attendeeBody"></tbody>
@@ -45,7 +47,9 @@
     </div>
     <div id="emptyState" class="muted hidden">No attendees yet — go to <a href="upload.html">Upload</a> to add some.</div>
   </div>
+
 </div>
+
 
 <!-- QR modal -->
 <div class="overlay hidden" id="qrOverlay">
@@ -57,6 +61,8 @@
   </div>
 </div>
 
+<script type="module" src="./src/authGuard.js"></script>
 <script type="module" src="./src/pages/attendees.js"></script>
 </body>
 </html>
+

@@ -2,8 +2,35 @@
  * Supabase Database Types
  */
 
+export type Organization = {
+  id: string;
+  name: string;
+  created_at: string;
+};
+
+export type Profile = {
+  id: string;
+  organization_id: string;
+  full_name?: string;
+  role: 'admin' | 'scanner';
+  created_at: string;
+};
+
+export type AccessToken = {
+  id: string;
+  organization_id: string;
+  event_id: string;
+  token: string;
+  name: string;
+  gate: string;
+  is_active: boolean;
+  expires_at?: string;
+  created_at: string;
+};
+
 export type Event = {
   id: string;
+  organization_id: string;
   name: string;
   description?: string;
   created_at: string;

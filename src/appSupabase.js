@@ -377,3 +377,184 @@ export async function getEventStatistics() {
     remaining: attendees.length - checkedIn
   };
 }
+
+/**
+ * AUTHENTICATION (Hybrid Supabase / Local Fallback)
+ * Everyone who signs in is an Admin by default.
+ * Scanners are users whose email is assigned in the event_staff table.
+ */
+
+const LOCAL_USER_KEY = 'eventapp_auth_user';
+const LOCAL_STAFF_KEY = 'eventapp_event_staff';
+
+export async function getCurrentUser() {
+  if (USE_SUPABASE) {
+    const user = await supabaseService.getCurrentUser();
+    if (user) return user;
+  }
+  try {
+    const saved = localStorage.getItem(LOCAL_USER_KEY);
+    return saved ? JSON.parse(saved) : null;
+  } catch (e) {
+    return null;
+  }
+}
+
+/** Check if a given email is assigned as a scanner in any event */
+export async function getEventStaffRole(email) {
+  if (!email) return null;
+  if (USE_SUPABASE) {
+    const sb = supabaseService.getSupabase();
+    if (!sb) return null;
+    const { data } = await sb
+      .from('event_staff')
+      .select('*')
+      .eq('assigned_email', email.toLowerCase())
+      .limit(1)
+      .maybeSingle();
+    return data || null; // returns { role: 'scanner', event_id, ... } or null
+  }
+  // Local fallback
+  try {
+    const staff = JSON.parse(localStorage.getItem(LOCAL_STAFF_KEY) || '[]');
+    return staff.find((s) => s.assigned_email === email.toLowerCase()) || null;
+  } catch (e) {
+    return null;
+  }
+}
+
+/** Admin: assign a user (by email) as a scanner for a specific event */
+export async function assignScanner(email, eventId) {
+  const targetEventId = eventId || CURRENT_EVENT_ID;
+  if (!targetEventId) return { error: 'No event active' };
+
+  if (USE_SUPABASE) {
+    const sb = supabaseService.getSupabase();
+    if (!sb) return { error: 'Supabase not configured' };
+    const { data, error } = await sb.from('event_staff').upsert([
+      {
+        event_id: targetEventId,
+        assigned_email: email.toLowerCase(),
+        role: 'scanner'
+      }
+    ], { onConflict: 'event_id,assigned_email' });
+    return { data, error };
+  }
+  // Local fallback
+  try {
+    const staff = JSON.parse(localStorage.getItem(LOCAL_STAFF_KEY) || '[]');
+    const existing = staff.findIndex(
+      (s) => s.assigned_email === email.toLowerCase() && s.event_id === targetEventId
+    );
+    const entry = { id: 'staff_' + Date.now(), event_id: targetEventId, assigned_email: email.toLowerCase(), role: 'scanner' };
+    if (existing >= 0) staff[existing] = entry;
+    else staff.push(entry);
+    localStorage.setItem(LOCAL_STAFF_KEY, JSON.stringify(staff));
+    return { data: entry, error: null };
+  } catch (e) {
+    return { error: e.message };
+  }
+}
+
+/** Admin: remove a scanner assignment */
+export async function removeScanner(email, eventId) {
+  const targetEventId = eventId || CURRENT_EVENT_ID;
+
+  if (USE_SUPABASE) {
+    const sb = supabaseService.getSupabase();
+    if (!sb) return { error: 'Supabase not configured' };
+    const { error } = await sb
+      .from('event_staff')
+      .delete()
+      .eq('assigned_email', email.toLowerCase())
+      .eq('event_id', targetEventId);
+    return { error };
+  }
+  // Local fallback
+  try {
+    const staff = JSON.parse(localStorage.getItem(LOCAL_STAFF_KEY) || '[]');
+    const updated = staff.filter(
+      (s) => !(s.assigned_email === email.toLowerCase() && s.event_id === targetEventId)
+    );
+    localStorage.setItem(LOCAL_STAFF_KEY, JSON.stringify(updated));
+    return { error: null };
+  } catch (e) {
+    return { error: e.message };
+  }
+}
+
+/** Get all scanners assigned to a specific event */
+export async function listEventScanners(eventId) {
+  const targetEventId = eventId || CURRENT_EVENT_ID;
+  if (!targetEventId) return [];
+
+  if (USE_SUPABASE) {
+    const sb = supabaseService.getSupabase();
+    if (!sb) return [];
+    const { data } = await sb
+      .from('event_staff')
+      .select('*')
+      .eq('event_id', targetEventId)
+      .eq('role', 'scanner');
+    return data || [];
+  }
+  // Local fallback
+  try {
+    const staff = JSON.parse(localStorage.getItem(LOCAL_STAFF_KEY) || '[]');
+    return staff.filter((s) => s.event_id === targetEventId && s.role === 'scanner');
+  } catch (e) {
+    return [];
+  }
+}
+
+export async function signUpWithEmail(email, password) {
+  // Everyone who signs up becomes an Admin (no role param)
+  if (USE_SUPABASE) {
+    return await supabaseService.signUpWithEmail(email, password, 'admin');
+  }
+  const mockUser = {
+    id: 'usr_' + Math.random().toString(36).slice(2, 9),
+    email,
+    user_metadata: {}
+  };
+  localStorage.setItem(LOCAL_USER_KEY, JSON.stringify(mockUser));
+  return { data: { user: mockUser }, error: null };
+}
+
+export async function signInWithEmail(email, password) {
+  if (USE_SUPABASE) {
+    return await supabaseService.signInWithEmail(email, password);
+  }
+  const mockUser = {
+    id: 'usr_' + Math.random().toString(36).slice(2, 9),
+    email,
+    user_metadata: {}
+  };
+  localStorage.setItem(LOCAL_USER_KEY, JSON.stringify(mockUser));
+  return { data: { user: mockUser }, error: null };
+}
+
+export async function signInWithGoogle() {
+  if (USE_SUPABASE) {
+    return await supabaseService.signInWithGoogle();
+  }
+  // Local demo: simulate google sign-in
+  const mockUser = {
+    id: 'usr_google_' + Math.random().toString(36).slice(2, 9),
+    email: 'admin@gmail.com',
+    user_metadata: { full_name: 'Demo Admin' }
+  };
+  localStorage.setItem(LOCAL_USER_KEY, JSON.stringify(mockUser));
+  window.location.href = './index.html';
+  return { data: { user: mockUser }, error: null };
+}
+
+export async function signOut() {
+  if (USE_SUPABASE) {
+    await supabaseService.signOut();
+  }
+  localStorage.removeItem(LOCAL_USER_KEY);
+  window.location.href = './login.html';
+}
+
+

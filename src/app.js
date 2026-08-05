@@ -3,10 +3,11 @@
  * Automatically uses Supabase if configured, falls back to localStorage
  */
 
-// Lazy load Supabase service to avoid circular dependencies
 let supabaseService = null;
 let USE_SUPABASE = false;
 let CURRENT_EVENT_ID = null;
+let CURRENT_ORG_ID = null;
+let CURRENT_GATE = 'Main Gate';
 let BACKEND_READY = false;
 
 async function getSupabaseService() {
@@ -16,16 +17,125 @@ async function getSupabaseService() {
   return supabaseService;
 }
 
+function isValidEventId(eventId) {
+  if (!eventId) return false;
+  // Valid UUID v4 format or special default UUID
+  const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+  return uuidPattern.test(eventId);
+}
+
+export function getOrganizationId() {
+  if (!CURRENT_ORG_ID) {
+    CURRENT_ORG_ID = localStorage.getItem('eventapp_org_id') || '00000000-0000-0000-0000-000000000001';
+  }
+  return CURRENT_ORG_ID;
+}
+
+export function setOrganizationId(orgId) {
+  CURRENT_ORG_ID = orgId;
+  localStorage.setItem('eventapp_org_id', orgId);
+}
+
+export function getScannerPassSession() {
+  try {
+    const raw = sessionStorage.getItem('eventapp_scanner_session');
+    return raw ? JSON.parse(raw) : null;
+  } catch (e) {
+    return null;
+  }
+}
+
+export function setScannerPassSession(sessionData) {
+  if (sessionData) {
+    sessionStorage.setItem('eventapp_scanner_session', JSON.stringify(sessionData));
+    if (sessionData.event_id) CURRENT_EVENT_ID = sessionData.event_id;
+    if (sessionData.organization_id) CURRENT_ORG_ID = sessionData.organization_id;
+    if (sessionData.gate) CURRENT_GATE = sessionData.gate;
+  } else {
+    sessionStorage.removeItem('eventapp_scanner_session');
+  }
+}
+
+export function validateLocalScannerToken(tokenStr) {
+  if (!tokenStr) return null;
+  const targetClean = String(tokenStr).replace(/[\s-]/g, '').toUpperCase();
+  if (!targetClean) return null;
+
+  const searchPasses = (passesArray, fallbackEventId = 'default_event') => {
+    if (!Array.isArray(passesArray)) return null;
+    const found = passesArray.find(p => {
+      if (!p || !p.token) return false;
+      const passClean = String(p.token).replace(/[\s-]/g, '').toUpperCase();
+      return passClean === targetClean;
+    });
+    if (found) {
+      return {
+        status: 'valid',
+        token: found.token,
+        token_name: found.name,
+        gate: found.gate || 'Main Gate',
+        event_id: found.event_id || fallbackEventId,
+        organization_id: getOrganizationId()
+      };
+    }
+    return null;
+  };
+
+  // 1. Search dedicated global key
+  try {
+    const globalPasses = JSON.parse(localStorage.getItem('eventapp_local_passes')) || [];
+    const res = searchPasses(globalPasses);
+    if (res) return res;
+  } catch (e) {}
+
+  // 2. Search all localStorage keys
+  for (let i = 0; i < localStorage.length; i++) {
+    const key = localStorage.key(i);
+    if (key && (key.startsWith('eventapp_passes_') || key.startsWith('eventapp_'))) {
+      try {
+        const val = JSON.parse(localStorage.getItem(key));
+        const res = searchPasses(val, key.replace('eventapp_passes_', ''));
+        if (res) return res;
+      } catch (e) {}
+    }
+  }
+
+  return null;
+}
+
 async function initializeBackend() {
   try {
     const sb = await getSupabaseService();
     const client = sb.initSupabase();
     USE_SUPABASE = client !== null;
 
-    if (USE_SUPABASE) {
+    // Check if scanner pass session active
+    const scannerSession = getScannerPassSession();
+    if (scannerSession) {
+      CURRENT_EVENT_ID = scannerSession.event_id;
+      CURRENT_ORG_ID = scannerSession.organization_id;
+      CURRENT_GATE = scannerSession.gate || 'Main Gate';
+
+      // Self-heal: if the pass has no real event UUID (e.g. a locally-generated
+      // pass or a fallback token), resolve it to the actual default event so the
+      // scanner sees the attendees the admin uploaded instead of an empty list.
+      if (USE_SUPABASE && !isValidEventId(CURRENT_EVENT_ID)) {
+        const event = await sb.getOrCreateDefaultEvent();
+        if (event) {
+          CURRENT_EVENT_ID = event.id;
+          CURRENT_ORG_ID = event.organization_id || CURRENT_ORG_ID || getOrganizationId();
+          scannerSession.event_id = event.id;
+          scannerSession.organization_id = CURRENT_ORG_ID;
+          setScannerPassSession(scannerSession);
+          console.log('[EventApp] Scanner session healed to Event:', CURRENT_EVENT_ID);
+        }
+      }
+      console.log('[EventApp] Scanner session active for Event:', CURRENT_EVENT_ID, 'Gate:', CURRENT_GATE);
+    } else if (USE_SUPABASE) {
       const event = await sb.getOrCreateDefaultEvent();
       if (event) {
         CURRENT_EVENT_ID = event.id;
+        CURRENT_ORG_ID = event.organization_id || getOrganizationId();
         localStorage.setItem('eventapp_event_id', event.id);
         console.log('[EventApp] Connected to Supabase - Event ID:', CURRENT_EVENT_ID);
       }
@@ -124,7 +234,11 @@ export function setStaffName(value) {
 }
 
 export function getGate() {
-  return 'Main Gate';
+  const scannerSession = getScannerPassSession();
+  if (scannerSession && scannerSession.gate) {
+    return scannerSession.gate;
+  }
+  return CURRENT_GATE || 'Main Gate';
 }
 
 function generateTicketId() {

@@ -8,7 +8,9 @@ export default defineConfig({
       input: {
         index: resolve(__dirname, 'index.html'),
         upload: resolve(__dirname, 'upload.html'),
-        attendees: resolve(__dirname, 'attendees.html')
+        attendees: resolve(__dirname, 'attendees.html'),
+        login: resolve(__dirname, 'login.html'),
+        staff: resolve(__dirname, 'staff.html')
       }
     }
   }

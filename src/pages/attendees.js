@@ -1,4 +1,4 @@
-import { getAttendees, setAttendees, resetCheckIns, clearAllData, waitForBackend } from '../app.js';
+import { getAttendees, setAttendees, resetCheckIns, clearAllData, waitForBackend, getScannerPassSession, checkInByTicketId, feedback } from '../app.js';
 import QRCode from 'qrcode';
 import { Document, Packer, Paragraph, Table, TableRow, TableCell, TextRun } from 'docx';
 
@@ -16,6 +16,14 @@ const qrOverlay = document.getElementById('qrOverlay');
 const qrCaption = document.getElementById('qrCaption');
 const qrcodeBox = document.getElementById('qrcodeBox');
 const closeQR = document.getElementById('closeQR');
+
+// Hide Admin action controls for Scanner Pass sessions
+const isScannerSession = !!getScannerPassSession();
+if (isScannerSession) {
+  if (resetBtn) resetBtn.style.display = 'none';
+  if (downloadBtn) downloadBtn.style.display = 'none';
+  if (clearBtn) clearBtn.style.display = 'none';
+}
 
 async function render() {
   const query = searchInput.value.trim().toLowerCase();
@@ -45,12 +53,38 @@ async function render() {
       <td>${ticketId}</td>
       <td>${attendee.checkedIn ? '<span class="status-badge in">Checked In</span>' : '<span class="status-badge out">Not Yet</span>'}</td>
       <td>${attendee.checkedIn ? `${attendee.checkedInBy} · ${attendee.gate} · ${attendee.checkedInAt}` : '—'}</td>
+      <td>
+        <button class="btn small ${attendee.checkedIn ? '' : 'primary'} checkin-btn" ${attendee.checkedIn ? 'disabled' : ''}>
+          ${attendee.checkedIn ? '✓ Checked In' : 'Check In'}
+        </button>
+      </td>
       <td><button class="btn small ghost qr-btn">QR</button></td>
     `;
+
+    const checkinBtn = tr.querySelector('.checkin-btn');
+    if (!attendee.checkedIn) {
+      checkinBtn.addEventListener('click', () => handleCheckIn(ticketId, checkinBtn));
+    }
 
     tr.querySelector('.qr-btn').addEventListener('click', () => showQR(ticketId, attendee.name));
     attendeeBody.appendChild(tr);
   });
+}
+
+async function handleCheckIn(ticketId, button) {
+  button.disabled = true;
+  const result = await checkInByTicketId(ticketId);
+  feedback(result.status);
+
+  if (result.status === 'success' || result.status === 'duplicate') {
+    button.textContent = '✓ Checked In';
+    button.classList.remove('primary');
+  } else {
+    button.disabled = false;
+  }
+
+  // Re-render to refresh stats, status badge, and by/gate columns
+  render();
 }
 
 function showQR(ticketId, name) {
@@ -154,4 +188,7 @@ window.addEventListener('attendees-updated', render);
 window.addEventListener('storage', render);
 
 // Wait for backend initialization before first render
-waitForBackend().then(render);
+waitForBackend().then(() => {
+  render();
+});
+

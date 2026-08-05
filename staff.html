@@ -1,0 +1,112 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Manage Scanner Passes - Event Check-In</title>
+<link rel="stylesheet" href="style.css" />
+<style>
+  .pass-card {
+    background: #ffffff;
+    border: 1px solid #e2e8f0;
+    border-radius: 12px;
+    padding: 16px;
+    margin-bottom: 16px;
+    display: flex;
+    gap: 20px;
+    align-items: center;
+    box-shadow: 0 2px 4px rgba(0,0,0,0.03);
+  }
+  .pass-qr-box {
+    width: 110px;
+    height: 110px;
+    background: #f8fafc;
+    border: 1px dashed #cbd5e1;
+    border-radius: 8px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+  .pass-qr-box canvas, .pass-qr-box img {
+    max-width: 100%;
+    max-height: 100%;
+  }
+  .pass-info {
+    flex: 1;
+  }
+  .pass-title {
+    font-size: 16px;
+    font-weight: 700;
+    color: #1e293b;
+  }
+  .pass-meta {
+    font-size: 13px;
+    color: #64748b;
+    margin-top: 4px;
+  }
+  .pass-token-badge {
+    display: inline-block;
+    background: #e0e7ff;
+    color: #3730a3;
+    font-family: monospace;
+    font-size: 14px;
+    font-weight: 700;
+    padding: 4px 8px;
+    border-radius: 6px;
+    margin-top: 8px;
+  }
+  .pass-actions {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+</style>
+</head>
+<body>
+
+<div class="nav">
+  <h1>🎟️ Event Check-In</h1>
+  <div>
+    <a href="index.html">Scan / Check-In</a>
+    <a href="upload.html">Upload Attendees</a>
+    <a href="attendees.html">View List</a>
+    <a href="staff.html" class="active">Manage Passes</a>
+  </div>
+</div>
+
+<div class="container">
+
+  <div class="section" style="margin-bottom: 24px;">
+    <h2>📷 Scanner Access Passes</h2>
+    <p style="color: var(--muted); font-size: 14px; margin-bottom: 16px;">
+      Generate QR Passes for scanner operators at your event. Staff can scan the QR pass code on their phone to log in instantly without passwords.
+    </p>
+
+    <!-- Create Pass Form -->
+    <form id="createPassForm" style="display: flex; gap: 12px; flex-wrap: wrap; align-items: flex-end; background: #f8fafc; padding: 16px; border-radius: 12px; border: 1px solid #e2e8f0;">
+      <div style="flex: 1; min-width: 180px;">
+        <label for="passNameInput" style="display: block; font-size: 12px; font-weight: 600; margin-bottom: 4px;">Pass Name</label>
+        <input type="text" id="passNameInput" placeholder="e.g. Main Gate Staff #1" required style="width: 100%;" />
+      </div>
+      <div style="flex: 1; min-width: 150px;">
+        <label for="gateInput" style="display: block; font-size: 12px; font-weight: 600; margin-bottom: 4px;">Assigned Gate</label>
+        <input type="text" id="gateInput" placeholder="e.g. Main Gate" value="Main Gate" required style="width: 100%;" />
+      </div>
+      <button type="submit" class="btn primary" id="createPassBtn" style="padding: 11px 20px;">+ Generate QR Pass</button>
+    </form>
+  </div>
+
+  <!-- Active Passes List -->
+  <div class="section">
+    <h3 style="margin-bottom: 16px;">Active Access Passes</h3>
+    <div id="passList">
+      <div style="text-align: center; color: var(--muted); padding: 24px;">Loading passes...</div>
+    </div>
+  </div>
+
+</div>
+
+<script type="module" src="./src/authGuard.js"></script>
+<script type="module" src="./src/pages/staff.js"></script>
+</body>
+</html>

@@ -616,6 +616,171 @@ export async function getCheckInHistory(eventId: string): Promise<CheckIn[]> {
   return data || [];
 }
 
+export async function signUpWithEmail(email: string, password: string, role: 'admin' | 'user' = 'user') {
+  if (!supabase) return { data: null, error: new Error('Supabase is not configured') };
+  const { data, error } = await supabase.auth.signUp({
+    email,
+    password,
+    options: {
+      data: { role }
+    }
+  });
+  return { data, error };
+}
+
+export async function signInWithEmail(email: string, password: string) {
+  if (!supabase) return { data: null, error: new Error('Supabase is not configured') };
+  const { data, error } = await supabase.auth.signInWithPassword({
+    email,
+    password
+  });
+  return { data, error };
+}
+
+export async function signInWithGoogle() {
+  if (!supabase) return { data: null, error: new Error('Supabase is not configured') };
+  const redirectTo = `${window.location.origin}/index.html`;
+  const { data, error } = await supabase.auth.signInWithOAuth({
+    provider: 'google',
+    options: { redirectTo }
+  });
+  return { data, error };
+}
+
+export async function signOut() {
+  if (!supabase) return { error: null };
+  const { error } = await supabase.auth.signOut();
+  return { error };
+}
+
+export async function getCurrentUser() {
+  if (!supabase) return null;
+  const { data: { user } } = await supabase.auth.getUser();
+  return user;
+}
+
+export async function getCurrentSession() {
+  if (!supabase) return null;
+  const { data: { session } } = await supabase.auth.getSession();
+  return session;
+}
+
+export function getUserRole(user: any): 'admin' | 'user' {
+  if (!user) return 'user';
+  if (user.user_metadata && user.user_metadata.role) {
+    return user.user_metadata.role === 'admin' ? 'admin' : 'user';
+  }
+  if (user.app_metadata && user.app_metadata.role) {
+    return user.app_metadata.role === 'admin' ? 'admin' : 'user';
+  }
+  return 'user';
+}
+
+export function onAuthStateChange(callback: (event: string, session: any) => void) {
+  if (!supabase) return { unsubscribe: () => {} };
+  const { data: { subscription } } = supabase.auth.onAuthStateChange(callback);
+  return subscription;
+}
+
+/**
+ * ORGANIZATION & ACCESS TOKEN OPERATIONS
+ */
+
+export async function getOrganizations() {
+  if (!supabase) return [];
+  const { data, error } = await supabase.from('organizations').select('*').order('name');
+  if (error) {
+    console.error('Error fetching organizations:', error);
+    return [];
+  }
+  return data || [];
+}
+
+export async function createOrganization(name: string) {
+  if (!supabase) return null;
+  const { data, error } = await supabase.from('organizations').insert([{ name }]).select().single();
+  if (error) {
+    console.error('Error creating organization:', error);
+    return null;
+  }
+  return data;
+}
+
+export async function validateScannerToken(token: string) {
+  if (!supabase) return null;
+  try {
+    const { data, error } = await supabase.rpc('validate_scanner_token', { p_token: token });
+    if (error) {
+      // Fallback query if RPC isn't deployed yet
+      const { data: pass } = await supabase
+        .from('access_tokens')
+        .select('*')
+        .eq('token', token)
+        .eq('is_active', true)
+        .single();
+
+      if (pass) {
+        return {
+          status: 'valid',
+          token: pass.token,
+          token_name: pass.name,
+          gate: pass.gate || 'Main Gate',
+          event_id: pass.event_id,
+          organization_id: pass.organization_id
+        };
+      }
+      return { status: 'invalid', message: 'Token not found' };
+    }
+    return data;
+  } catch (e) {
+    return { status: 'invalid', message: e.message };
+  }
+}
+
+export async function createAccessToken(eventId: string, orgId: string, name: string, gate: string = 'Main Gate') {
+  if (!supabase) return null;
+  const token = 'PASS-' + Math.random().toString(36).substring(2, 8).toUpperCase() + '-' + Date.now().toString(36).toUpperCase();
+  const { data, error } = await supabase
+    .from('access_tokens')
+    .insert([{
+      event_id: eventId,
+      organization_id: orgId,
+      name,
+      gate,
+      token,
+      is_active: true
+    }])
+    .select()
+    .single();
+
+  if (error) {
+    console.error('Error creating access token:', error);
+    return null;
+  }
+  return data;
+}
+
+export async function getAccessTokens(eventId: string) {
+  if (!supabase) return [];
+  const { data, error } = await supabase
+    .from('access_tokens')
+    .select('*')
+    .eq('event_id', eventId)
+    .order('created_at', { ascending: false });
+
+  if (error) {
+    console.error('Error fetching access tokens:', error);
+    return [];
+  }
+  return data || [];
+}
+
+export async function deleteAccessToken(tokenId: string) {
+  if (!supabase) return false;
+  const { error } = await supabase.from('access_tokens').delete().eq('id', tokenId);
+  return !error;
+}
+
 export default {
   initSupabase,
   getSupabase,
@@ -637,5 +802,14 @@ export default {
   searchAttendees,
   subscribeToAttendees,
   exportAttendancesToJSON,
-  getCheckInHistory
+  getCheckInHistory,
+  signUpWithEmail,
+  signInWithEmail,
+  signInWithGoogle,
+  signOut,
+  getCurrentUser,
+  getCurrentSession,
+  getUserRole,
+  onAuthStateChange
 };
+
