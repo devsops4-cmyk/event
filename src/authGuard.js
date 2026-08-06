@@ -20,7 +20,7 @@ export async function initAuthGuard() {
   const urlParams = new URLSearchParams(window.location.search);
   const tokenInUrl = urlParams.get('token') || urlParams.get('pass');
   if (tokenInUrl && !isLoginPage) {
-    window.location.href = `./login.html?token=${encodeURIComponent(tokenInUrl)}`;
+    window.location.href = `./pass.html?token=${encodeURIComponent(tokenInUrl)}`;
     return;
   }
 

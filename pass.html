@@ -1,0 +1,40 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Scanner Access Pass - Event Check-In</title>
+<link rel="stylesheet" href="style.css" />
+</head>
+<body style="background: linear-gradient(135deg, #e0e7ff 0%, #f1f5f9 60%, #fef3c7 100%); min-height: 100vh; display: flex; flex-direction: column; justify-content: center;">
+
+<div class="auth-container">
+  <div class="auth-card">
+    <div class="auth-header">
+      <div style="font-size: 44px; margin-bottom: 8px;">📷</div>
+      <h2>Scanner Access Pass</h2>
+      <p>Enter the Active Access Pass provided by your event admin to start checking people in.</p>
+    </div>
+
+    <form id="passForm">
+      <div class="form-group" id="passGroup">
+        <label for="passInput">Event Access Pass Token</label>
+        <input type="text" id="passInput" placeholder="e.g. PASS-ABC123-XYZ" style="text-transform:uppercase; font-size:16px; letter-spacing:1px;" autocomplete="off" />
+        <p style="margin: 6px 0 0; font-size: 12px; color: var(--muted);">
+          Enter the code above, or open the QR pass link the admin shared with you.
+        </p>
+      </div>
+
+      <div id="passMessage" style="margin-bottom: 14px; font-size: 13px; text-align: center;" class="hidden"></div>
+
+      <button type="submit" class="btn primary" id="passSubmitBtn" style="width: 100%; font-size: 15px; padding: 13px;">Activate Scanner Pass</button>
+    </form>
+
+    <div class="divider"><span>are you an admin?</span></div>
+    <a href="login.html" class="btn ghost" style="width:100%; text-align:center; display:block; box-sizing:border-box;">← Back to Sign In</a>
+  </div>
+</div>
+
+<script type="module" src="./src/pages/pass.js"></script>
+</body>
+</html>

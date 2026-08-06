@@ -66,13 +66,17 @@ export function isSupabaseEnabled(): boolean {
 
 export async function createEvent(
   name: string,
-  description?: string
+  description?: string,
+  organizationId?: string
 ): Promise<Event | null> {
   if (!supabase) return null;
 
+  const row: any = { name, description };
+  if (organizationId) row.organization_id = organizationId;
+
   const { data, error } = await supabase
     .from('events')
-    .insert([{ name, description }])
+    .insert([row])
     .select()
     .single();
 
@@ -102,24 +106,18 @@ export async function getEvent(eventId: string): Promise<Event | null> {
 export async function getOrCreateDefaultEvent(): Promise<Event | null> {
   if (!supabase) return null;
 
-  // Try to get or create a default event
-  let { data, error } = await supabase
-    .from('events')
-    .select('*')
-    .limit(1)
-    .single();
-
-  if (error && error.code === 'PGRST116') {
-    // No events exist, create default
-    const newEvent = await createEvent('Default Event', 'Default event for check-in');
-    return newEvent;
-  }
+  // Resolve (or lazily create) the event for the CURRENT admin's organization.
+  // This RPC is SECURITY DEFINER and scoped to the caller's org via their
+  // profile, so each admin gets their own isolated event instead of whatever
+  // happened to be the first event in the whole database.
+  const { data, error } = await supabase.rpc('get_or_create_org_event');
 
   if (error) {
-    console.error('Error getting events:', error);
+    console.error('Error resolving org event:', error);
     return null;
   }
-  return data;
+  // RPC returning a table type yields either a single row or a one-element array.
+  return Array.isArray(data) ? (data[0] || null) : data;
 }
 
 /**
@@ -739,6 +737,19 @@ export async function validateScannerToken(token: string) {
 
 export async function createAccessToken(eventId: string, orgId: string, name: string, gate: string = 'Main Gate') {
   if (!supabase) return null;
+
+  // Preferred path: create the token server-side so the organization and event
+  // come from the caller's profile — no client org id, so RLS can never silently
+  // reject it. eventId/orgId args are kept for the legacy fallback below.
+  const { data: rpcData, error: rpcError } = await supabase.rpc('create_access_token', {
+    p_name: name,
+    p_gate: gate
+  });
+  if (!rpcError && rpcData) {
+    return rpcData;
+  }
+
+  // Fallback for environments where the RPC isn't deployed yet.
   const token = 'PASS-' + Math.random().toString(36).substring(2, 8).toUpperCase() + '-' + Date.now().toString(36).toUpperCase();
   const { data, error } = await supabase
     .from('access_tokens')
@@ -754,7 +765,7 @@ export async function createAccessToken(eventId: string, orgId: string, name: st
     .single();
 
   if (error) {
-    console.error('Error creating access token:', error);
+    console.error('Error creating access token:', error, rpcError);
     return null;
   }
   return data;
@@ -779,6 +790,61 @@ export async function deleteAccessToken(tokenId: string) {
   if (!supabase) return false;
   const { error } = await supabase.from('access_tokens').delete().eq('id', tokenId);
   return !error;
+}
+
+/**
+ * SCANNER (TOKEN-SCOPED) OPERATIONS
+ *
+ * Scanners are not authenticated Supabase users — they hold an access-pass
+ * token and use the public anon key. Under hardened RLS they cannot read the
+ * attendees/check_ins tables directly, so these calls go through SECURITY
+ * DEFINER RPCs that authorize by the pass token and only ever touch rows for
+ * that token's event.
+ */
+
+export async function getAttendeesForToken(token: string): Promise<Attendee[]> {
+  if (!supabase) return [];
+
+  const { data, error } = await supabase.rpc('get_attendees_for_token', { p_token: token });
+
+  if (error) {
+    console.error('Error fetching attendees for token:', error);
+    return [];
+  }
+  return (data || []).map(normalizeAttendee).filter(Boolean) as Attendee[];
+}
+
+export async function checkInByToken(
+  token: string,
+  barcode: string,
+  staffName?: string,
+  gate?: string
+): Promise<CheckInResult> {
+  if (!supabase) {
+    return { status: 'not_found', barcode };
+  }
+
+  const { data, error } = await supabase.rpc('check_in_by_token', {
+    p_token: token,
+    p_barcode: barcode,
+    p_checked_in_by: staffName || '',
+    p_gate: gate || 'Main Gate'
+  });
+
+  if (error || !data) {
+    console.error('check_in_by_token error:', error);
+    return { status: 'not_found', barcode };
+  }
+
+  return {
+    status: data.status,
+    attendee_id: data.attendee_id,
+    name: data.name,
+    ticket_id: data.barcode,
+    checked_in_at: data.checked_in_at,
+    checked_in_by: data.checked_in_by,
+    gate: data.gate
+  };
 }
 
 export default {

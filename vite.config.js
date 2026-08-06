@@ -10,6 +10,7 @@ export default defineConfig({
         upload: resolve(__dirname, 'upload.html'),
         attendees: resolve(__dirname, 'attendees.html'),
         login: resolve(__dirname, 'login.html'),
+        pass: resolve(__dirname, 'pass.html'),
         staff: resolve(__dirname, 'staff.html')
       }
     }

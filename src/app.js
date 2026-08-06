@@ -4,7 +4,7 @@
  */
 
 let supabaseService = null;
-let USE_SUPABASE = false;
+let USE_SUPABASE = true;
 let CURRENT_EVENT_ID = null;
 let CURRENT_ORG_ID = null;
 let CURRENT_GATE = 'Main Gate';
@@ -17,11 +17,34 @@ async function getSupabaseService() {
   return supabaseService;
 }
 
-function isValidEventId(eventId) {
-  if (!eventId) return false;
-  // Valid UUID v4 format or special default UUID
-  const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-  return uuidPattern.test(eventId);
+/**
+ * Collapse duplicate attendee rows so each person appears only once.
+ *
+ * Duplicates happen when a file is imported without a Ticket ID: the importer
+ * can't match the existing person, so it inserts a new row with a fresh
+ * auto-generated barcode (TCKT-...). Such rows share the same name but differ
+ * by barcode, so we key on the real ticket id when present and fall back to the
+ * name otherwise. When merging, we keep the checked-in copy so reconfirmation
+ * shows the correct status.
+ */
+export function dedupeAttendees(list) {
+  if (!Array.isArray(list)) return [];
+  const map = new Map();
+  for (const a of list) {
+    const name = String(a.name || '').toLowerCase().trim();
+    const ticket = String(a.ticketId || a.ticket_id || '').toLowerCase().trim();
+    // An auto-generated barcode isn't a real ticket id — dedupe those by name.
+    const isAutoBarcode = !ticket || /^tckt-/i.test(ticket);
+    const key = isAutoBarcode ? `n:${name}` : `t:${ticket}`;
+
+    const prev = map.get(key);
+    if (!prev) {
+      map.set(key, a);
+    } else if (a.checkedIn && !prev.checkedIn) {
+      map.set(key, a); // Prefer the checked-in record
+    }
+  }
+  return Array.from(map.values());
 }
 
 export function getOrganizationId() {
@@ -115,29 +138,19 @@ async function initializeBackend() {
       CURRENT_EVENT_ID = scannerSession.event_id;
       CURRENT_ORG_ID = scannerSession.organization_id;
       CURRENT_GATE = scannerSession.gate || 'Main Gate';
-
-      // Self-heal: if the pass has no real event UUID (e.g. a locally-generated
-      // pass or a fallback token), resolve it to the actual default event so the
-      // scanner sees the attendees the admin uploaded instead of an empty list.
-      if (USE_SUPABASE && !isValidEventId(CURRENT_EVENT_ID)) {
-        const event = await sb.getOrCreateDefaultEvent();
-        if (event) {
-          CURRENT_EVENT_ID = event.id;
-          CURRENT_ORG_ID = event.organization_id || CURRENT_ORG_ID || getOrganizationId();
-          scannerSession.event_id = event.id;
-          scannerSession.organization_id = CURRENT_ORG_ID;
-          setScannerPassSession(scannerSession);
-          console.log('[EventApp] Scanner session healed to Event:', CURRENT_EVENT_ID);
-        }
-      }
+      // A scanner's event comes strictly from its validated pass token — never
+      // from a global lookup. Reads and check-ins are routed through the
+      // token-scoped RPCs (see getAttendees / checkInByTicketId below).
       console.log('[EventApp] Scanner session active for Event:', CURRENT_EVENT_ID, 'Gate:', CURRENT_GATE);
     } else if (USE_SUPABASE) {
       const event = await sb.getOrCreateDefaultEvent();
       if (event) {
         CURRENT_EVENT_ID = event.id;
-        CURRENT_ORG_ID = event.organization_id || getOrganizationId();
+        if (event.organization_id) {
+          setOrganizationId(event.organization_id);
+        }
         localStorage.setItem('eventapp_event_id', event.id);
-        console.log('[EventApp] Connected to Supabase - Event ID:', CURRENT_EVENT_ID);
+        console.log('[EventApp] Connected to Supabase - Event ID:', CURRENT_EVENT_ID, 'Org:', CURRENT_ORG_ID);
       }
     } else {
       console.log('[EventApp] Using local storage mode (Supabase not configured)');
@@ -157,8 +170,8 @@ const STAFF_KEY = 'eventapp_staff_name';
 
 // Initialize on load
 initializeBackend().catch(() => {
-  USE_SUPABASE = false;
-  BACKEND_READY = true;
+  USE_SUPABASE = true;
+  BACKEND_READY = false;
 });
 
 export function isBackendReady() {
@@ -176,16 +189,27 @@ export function waitForBackend() {
 }
 
 export async function getAttendees() {
-  if (USE_SUPABASE && CURRENT_EVENT_ID) {
+  let list;
+  if (USE_SUPABASE) {
     const sb = await getSupabaseService();
-    return await sb.getAttendees(CURRENT_EVENT_ID);
+    const scannerSession = getScannerPassSession();
+    if (scannerSession && scannerSession.token) {
+      // Scanner: read through the token-scoped RPC (anon key can't hit the
+      // attendees table directly under hardened RLS).
+      list = await sb.getAttendeesForToken(scannerSession.token);
+    } else if (CURRENT_EVENT_ID) {
+      list = await sb.getAttendees(CURRENT_EVENT_ID);
+    } else {
+      list = [];
+    }
+  } else {
+    try {
+      list = JSON.parse(localStorage.getItem(ATTENDEES_KEY)) || [];
+    } catch (e) {
+      list = [];
+    }
   }
-
-  try {
-    return JSON.parse(localStorage.getItem(ATTENDEES_KEY)) || [];
-  } catch (e) {
-    return [];
-  }
+  return dedupeAttendees(list);
 }
 
 export async function setAttendees(list) {
@@ -304,14 +328,29 @@ export async function uncheckAttendee(ticketId) {
 }
 
 export async function checkInByTicketId(ticketId) {
-  if (USE_SUPABASE && CURRENT_EVENT_ID) {
+  if (USE_SUPABASE) {
     const sb = await getSupabaseService();
-    const result = await sb.checkInByTicketId(
-      CURRENT_EVENT_ID,
-      ticketId,
-      getStaffName(),
-      'Main Gate'
-    );
+    const scannerSession = getScannerPassSession();
+
+    let result;
+    if (scannerSession && scannerSession.token) {
+      // Scanner: check in through the token-scoped RPC.
+      result = await sb.checkInByToken(
+        scannerSession.token,
+        ticketId,
+        getStaffName() || scannerSession.token_name || '',
+        getGate()
+      );
+    } else if (CURRENT_EVENT_ID) {
+      result = await sb.checkInByTicketId(
+        CURRENT_EVENT_ID,
+        ticketId,
+        getStaffName(),
+        'Main Gate'
+      );
+    } else {
+      return { status: 'not_found', ticketId };
+    }
 
     // Convert Supabase response to local format
     const finalTicketId = result.ticket_id || result.barcode || ticketId;

@@ -1,6 +1,8 @@
 import QRCode from 'qrcode';
-import { getCurrentEventId, getOrganizationId, waitForBackend } from '../app.js';
+import { getCurrentEventId, getOrganizationId, waitForBackend, isUsingSupabase } from '../app.js';
 import { createAccessToken, getAccessTokens, deleteAccessToken } from '../supabase.ts';
+
+console.log('Staff page loaded.');
 
 document.addEventListener('DOMContentLoaded', async () => {
   await waitForBackend();
@@ -12,6 +14,7 @@ document.addEventListener('DOMContentLoaded', async () => {
   await loadPasses();
 
   createPassForm.addEventListener('submit', async (e) => {
+    console.log('Creating access token...');
     e.preventDefault();
     const name = document.getElementById('passNameInput').value.trim();
     const gate = document.getElementById('gateInput').value.trim() || 'Main Gate';
@@ -24,7 +27,22 @@ document.addEventListener('DOMContentLoaded', async () => {
 
     const eventId = getActiveEventId();
     let passObj = await createAccessToken(eventId, orgId, name, gate);
+
     if (!passObj) {
+      // In Supabase mode a null result means the DB insert failed. A fake local
+      // token would NOT be in access_tokens, so scanners could never validate it
+      // ("invalid or expired pass token"). Surface the failure instead of hiding it.
+      if (isUsingSupabase()) {
+        showPassMessage(
+          'Could not create the pass in the database. Make sure you are signed in as an admin and that the tenant-isolation migration has been run, then try again.',
+          'error'
+        );
+        btn.disabled = false;
+        btn.textContent = '+ Generate QR Pass';
+        return;
+      }
+
+      // Local-only mode (no Supabase configured): a local token is expected.
       const token = 'PASS-' + Math.random().toString(36).substring(2, 8).toUpperCase();
       passObj = {
         id: 'token_' + Date.now(),
@@ -37,7 +55,7 @@ document.addEventListener('DOMContentLoaded', async () => {
       };
     }
 
-    // Always save to local backup list
+    // Keep a local backup copy so the list still renders if a later read fails.
     const localPasses = getLocalPasses();
     localPasses.unshift(passObj);
     saveLocalPasses(localPasses);
@@ -74,7 +92,7 @@ document.addEventListener('DOMContentLoaded', async () => {
       const card = document.createElement('div');
       card.className = 'pass-card';
 
-      const loginUrl = `${window.location.origin}${window.location.pathname.replace('staff.html', 'login.html')}?token=${p.token}`;
+      const loginUrl = `${window.location.origin}${window.location.pathname.replace('staff.html', 'pass.html')}?token=${p.token}`;
 
       card.innerHTML = `
         <div class="pass-qr-box" id="qr_${p.id}"></div>
@@ -142,6 +160,24 @@ document.addEventListener('DOMContentLoaded', async () => {
   function deleteLocalPass(id) {
     const list = getLocalPasses().filter(p => p.id !== id);
     saveLocalPasses(list);
+  }
+
+  function showPassMessage(text, type = 'info') {
+    let el = document.getElementById('passMessage');
+    if (!el) {
+      el = document.createElement('div');
+      el.id = 'passMessage';
+      el.style.cssText = 'margin: 12px 0 0; padding: 10px 14px; border-radius: 8px; font-size: 13px;';
+      createPassForm.insertAdjacentElement('afterend', el);
+    }
+    const palette = {
+      error: 'background:#fee2e2; color:#991b1b; border:1px solid #fca5a5;',
+      success: 'background:#dcfce7; color:#166534; border:1px solid #86efac;',
+      info: 'background:#e0e7ff; color:#3730a3; border:1px solid #a5b4fc;'
+    };
+    el.style.cssText = 'margin: 12px 0 0; padding: 10px 14px; border-radius: 8px; font-size: 13px;' + (palette[type] || palette.info);
+    el.textContent = text;
+    el.classList.remove('hidden');
   }
 
   function escapeHtml(str) {

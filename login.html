@@ -33,9 +33,8 @@
 
     <!-- Mode Tabs -->
     <div class="tab-switcher">
-      <button type="button" class="tab-btn active" id="tabSignIn">Admin Sign In</button>
+      <button type="button" class="tab-btn active" id="tabSignIn">Sign In</button>
       <button type="button" class="tab-btn" id="tabSignUp">Create Account</button>
-      <button type="button" class="tab-btn" id="tabPass" style="background:#e0e7ff; color:#3730a3; font-weight:600;">📷 Scanner Pass</button>
     </div>
 
     <!-- Admin Auth Form -->
@@ -50,15 +49,6 @@
         <input type="password" id="passwordInput" placeholder="••••••••" autocomplete="current-password" />
       </div>
 
-      <!-- Scanner Pass Group (hidden by default) -->
-      <div class="form-group hidden" id="passGroup">
-        <label for="passInput">Event Access Pass Token</label>
-        <input type="text" id="passInput" placeholder="e.g. PASS-ABC123-XYZ" style="text-transform:uppercase; font-size:16px; letter-spacing:1px;" />
-        <p style="margin: 6px 0 0; font-size: 12px; color: var(--muted);">
-          Admin provided an Access Pass? Enter the code above or scan the QR code pass.
-        </p>
-      </div>
-
       <div id="authMessage" style="margin-bottom: 14px; font-size: 13px; text-align: center;" class="hidden"></div>
 
       <button type="submit" class="btn primary" id="authSubmitBtn" style="width: 100%; font-size: 15px; padding: 13px;">Sign In</button>
@@ -66,7 +56,7 @@
 
     <!-- Info footer -->
     <p style="margin: 20px 0 0; text-align: center; font-size: 12px; color: var(--muted);">
-      All accounts have full Admin access. Admins can assign staff as Scanners from the <strong>View List</strong> page.
+      All accounts have full Admin access. Admins can issue Scanner passes from the <strong>Manage Passes</strong> page.
     </p>
   </div>
 </div>
